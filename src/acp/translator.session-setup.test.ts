@@ -80,15 +80,40 @@ it("creates bridge sessions outside the runtime namespace with initial controls"
   const key = sessionStore.getSession(result.sessionId)?.sessionKey;
   expect(key).toMatch(/^acp-bridge:/);
   expect(isAcpSessionKey(key)).toBe(false);
-  expectModes(result.modes, "adaptive", ["off", "minimal", "low", "medium", "high", "adaptive"]);
+  expectModes(result.modes, "inherit", ["inherit", "off", "minimal", "low", "medium", "high"]);
   expectConfigOption(result.configOptions, "thought_level", {
-    currentValue: "adaptive",
+    currentValue: "inherit",
     category: "thought_level",
   });
   for (const id of ["verbose_level", "reasoning_level", "elevated_level"]) {
     expectConfigOption(result.configOptions, id, { currentValue: "off" });
   }
   expectConfigOption(result.configOptions, "response_usage", { currentValue: "inherit" });
+});
+
+it("shows the inherited thought level separately from the model's choices", async () => {
+  const { agent } = harness({
+    row: {
+      ...row,
+      thinkingLevel: undefined,
+      thinkingDefault: "medium",
+      thinkingLevels: ["low", "medium", "high", "xhigh"].map((id) => ({ id, label: id })),
+    },
+  });
+
+  const response = await agent.loadSession(createLoadSessionRequest(sessionId));
+
+  expectModes(response.modes, "inherit", ["inherit", "low", "medium", "high", "xhigh"]);
+  expectConfigOption(response.configOptions, "thought_level", {
+    currentValue: "inherit",
+    options: [
+      { value: "inherit", name: "Default (Medium)" },
+      { value: "low", name: "Low" },
+      { value: "medium", name: "Medium" },
+      { value: "high", name: "High" },
+      { value: "xhigh", name: "Extra High" },
+    ],
+  });
 });
 
 it("replays transcript text and thinking with current session controls and usage", async () => {
@@ -108,7 +133,7 @@ it("replays transcript text and thinking with current session controls and usage
     }),
   });
   const result = await agent.loadSession(createLoadSessionRequest(sessionId));
-  expectModes(result.modes, "high", ["off", "medium", "max", "high"]);
+  expectModes(result.modes, "high", ["inherit", "off", "medium", "max", "high"]);
   for (const [id, currentValue] of Object.entries({
     thought_level: "high",
     verbose_level: "full",
@@ -302,7 +327,8 @@ async function configFixture() {
   return {
     request,
     sessionUpdate,
-    setMode: () => agent.setSessionMode(createSetSessionModeRequest("session", "high")),
+    setMode: (value = "high") =>
+      agent.setSessionMode(createSetSessionModeRequest("session", value)),
     setOption: (id: string, value: string | boolean) =>
       agent.setSessionConfigOption(createSetSessionConfigOptionRequest("session", id, value)),
   };
@@ -316,14 +342,16 @@ it("surfaces gateway mode patch failures instead of succeeding silently", async 
 
 it.each([
   { route: "mode", id: "thought_level", value: "high", patch: { thinkingLevel: "high" } },
+  { route: "mode", id: "thought_level", value: "inherit", patch: { thinkingLevel: null } },
   { route: "config", id: "thought_level", value: "minimal", patch: { thinkingLevel: "minimal" } },
+  { route: "config", id: "thought_level", value: "inherit", patch: { thinkingLevel: null } },
   { route: "config", id: "fast_mode", value: "on", patch: { fastMode: true } },
   { route: "config", id: "response_usage", value: "inherit", patch: { responseUsage: null } },
   { route: "config", id: "response_usage", value: "off", patch: { responseUsage: "off" } },
 ])("patches $id=$value via $route and refreshes controls", async ({ route, id, value, patch }) => {
   const { setMode, setOption, request, sessionUpdate } = await configFixture();
   if (route === "mode") {
-    await expect(setMode()).resolves.toEqual({});
+    await expect(setMode(value)).resolves.toEqual({});
   } else {
     const result = await setOption(id, value);
     expectConfigOption(result.configOptions, id, { currentValue: value });

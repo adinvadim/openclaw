@@ -35,7 +35,7 @@ import { createFixedWindowBudget } from "../infra/fixed-window-rate-limit.js";
 import { createLazyRuntimeModule } from "../shared/lazy-runtime.js";
 import type { AcpEventLedger } from "./event-ledger.js";
 import { parseSessionMeta } from "./session-mapper.js";
-import type { SessionSnapshot } from "./translator.presentation.js";
+import { ACP_THOUGHT_LEVEL_CONFIG_ID, type SessionSnapshot } from "./translator.presentation.js";
 import type { AcpPendingApprovalRelay } from "./translator.prompt-state.js";
 import { AcpTranslatorPromptStream } from "./translator.prompt-stream.js";
 import { readSessionReplayChunks } from "./translator.replay.js";
@@ -449,15 +449,20 @@ export class AcpGatewayAgent {
     if (!params.modeId) {
       return {};
     }
+    const sessionPatch = this.sessionState.resolveConfigPatch(
+      ACP_THOUGHT_LEVEL_CONFIG_ID,
+      params.modeId,
+    );
     try {
       await this.gateway.request("sessions.patch", {
         key: session.sessionKey,
-        thinkingLevel: params.modeId,
+        ...sessionPatch.patch,
       });
       this.log(`setSessionMode: ${session.sessionId} -> ${params.modeId}`);
-      const sessionSnapshot = await this.sessionState.getSnapshot(session.sessionKey, {
-        thinkingLevel: params.modeId,
-      });
+      const sessionSnapshot = await this.sessionState.getSnapshot(
+        session.sessionKey,
+        sessionPatch.overrides,
+      );
       await this.sessionState.sendSnapshotUpdate(session, sessionSnapshot, {
         includeControls: true,
         record: true,

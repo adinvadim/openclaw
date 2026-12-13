@@ -10,6 +10,7 @@ import type { GatewaySessionRow, SessionsListResult } from "../gateway/session-u
 import {
   ACP_ELEVATED_LEVEL_CONFIG_ID,
   ACP_FAST_MODE_CONFIG_ID,
+  ACP_INHERIT_THOUGHT_LEVEL,
   ACP_REASONING_LEVEL_CONFIG_ID,
   ACP_RESPONSE_USAGE_CONFIG_ID,
   ACP_THOUGHT_LEVEL_CONFIG_ID,
@@ -27,9 +28,8 @@ import type { AcpTranslatorSessionUpdates } from "./translator.session-updates.j
 
 const STRING_CONFIG_FIELDS = new Map<
   string,
-  "thinkingLevel" | "verboseLevel" | "traceLevel" | "reasoningLevel" | "elevatedLevel"
+  "verboseLevel" | "traceLevel" | "reasoningLevel" | "elevatedLevel"
 >([
-  [ACP_THOUGHT_LEVEL_CONFIG_ID, "thinkingLevel"],
   [ACP_VERBOSE_LEVEL_CONFIG_ID, "verboseLevel"],
   [ACP_TRACE_LEVEL_CONFIG_ID, "traceLevel"],
   [ACP_REASONING_LEVEL_CONFIG_ID, "reasoningLevel"],
@@ -150,6 +150,13 @@ export class AcpTranslatorSessionState {
       return { patch, overrides: patch };
     }
     switch (configId) {
+      case ACP_THOUGHT_LEVEL_CONFIG_ID: {
+        const thinkingLevel = value === ACP_INHERIT_THOUGHT_LEVEL ? null : value;
+        return {
+          patch: { thinkingLevel },
+          overrides: { thinkingLevel: thinkingLevel ?? undefined },
+        };
+      }
       case ACP_FAST_MODE_CONFIG_ID: {
         const fastMode = normalizeFastMode(value);
         if (fastMode === undefined) {

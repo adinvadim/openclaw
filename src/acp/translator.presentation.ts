@@ -9,6 +9,7 @@ import { BASE_THINKING_LEVELS } from "../auto-reply/thinking.shared.js";
 import type { GatewaySessionRow } from "../gateway/session-utils.js";
 
 export const ACP_THOUGHT_LEVEL_CONFIG_ID = "thought_level";
+export const ACP_INHERIT_THOUGHT_LEVEL = "inherit";
 export const ACP_FAST_MODE_CONFIG_ID = "fast_mode";
 export const ACP_VERBOSE_LEVEL_CONFIG_ID = "verbose_level";
 export const ACP_TRACE_LEVEL_CONFIG_ID = "trace_level";
@@ -35,6 +36,7 @@ export type GatewaySessionPresentationRow = Pick<
   | "derivedTitle"
   | "updatedAt"
   | "thinkingLevel"
+  | "thinkingDefault"
   | "fastMode"
   | "effectiveFastMode"
   | "modelProvider"
@@ -70,6 +72,7 @@ function buildSelectConfigOption(params: {
   currentValue: string;
   values: readonly string[];
   category?: string;
+  formatValueName?: (value: string) => string;
 }): SessionConfigOption {
   return {
     type: "select",
@@ -80,7 +83,7 @@ function buildSelectConfigOption(params: {
     currentValue: params.currentValue,
     options: params.values.map((value) => ({
       value,
-      name: formatConfigValueName(value),
+      name: (params.formatValueName ?? formatConfigValueName)(value),
     })),
   };
 }
@@ -93,22 +96,33 @@ export function buildSessionPresentation(params: {
     ...params.row,
     ...params.overrides,
   };
-  const availableLevelIds: string[] = row.thinkingLevels?.map((level) => level.id) ?? [
-    ...BASE_THINKING_LEVELS,
+  const availableLevelIds: string[] = [
+    ACP_INHERIT_THOUGHT_LEVEL,
+    ...(row.thinkingLevels?.map((level) => level.id) ?? BASE_THINKING_LEVELS),
   ];
-  const currentModeId = normalizeOptionalString(row.thinkingLevel) || "adaptive";
+  const currentModeId = normalizeOptionalString(row.thinkingLevel) ?? ACP_INHERIT_THOUGHT_LEVEL;
   const currentFastMode = normalizeFastMode(row.effectiveFastMode ?? row.fastMode) ?? false;
   if (!availableLevelIds.includes(currentModeId)) {
     availableLevelIds.push(currentModeId);
   }
+  const labels = new Map(row.thinkingLevels?.map(({ id, label }) => [id, label]));
+  const formatLevel = (level: string) => formatConfigValueName(labels.get(level) ?? level);
+  const defaultThoughtLevel = normalizeOptionalString(row.thinkingDefault);
+  const inheritedName = defaultThoughtLevel
+    ? `Default (${formatLevel(defaultThoughtLevel)})`
+    : "Default";
+  const formatThoughtLevel = (level: string) =>
+    level === ACP_INHERIT_THOUGHT_LEVEL ? inheritedName : formatLevel(level);
 
   const modes: SessionModeState = {
     currentModeId,
     availableModes: availableLevelIds.map((level) => ({
       id: level,
-      name: formatConfigValueName(level),
+      name: formatThoughtLevel(level),
       description:
-        level === "adaptive" ? "Use the Gateway session default thought level." : undefined,
+        level === ACP_INHERIT_THOUGHT_LEVEL
+          ? "Use the Gateway session default thought level."
+          : undefined,
     })),
   };
 
@@ -121,6 +135,7 @@ export function buildSessionPresentation(params: {
         "Controls how much deliberate reasoning OpenClaw requests from the Gateway model.",
       currentValue: currentModeId,
       values: availableLevelIds,
+      formatValueName: formatThoughtLevel,
     }),
     buildSelectConfigOption({
       id: ACP_FAST_MODE_CONFIG_ID,

@@ -63,6 +63,7 @@ If a prompt also delivers its reply to a channel (`_meta.deliver: true`), a brie
 - If multiple ACP clients share the same Gateway session key, event and cancel routing are best-effort rather than strictly isolated per client. Prefer the default isolated `acp-bridge:<uuid>` sessions when you need clean editor-local turns.
 - Gateway stop states translate into ACP stop reasons, but that mapping is less expressive than a fully ACP-native runtime.
 - Session controls surface a focused subset of Gateway knobs: thought level, tool verbosity, reasoning, usage detail, and elevated actions. Model selection and exec-host controls are not exposed as ACP config options.
+- The thought level's **Default** option clears the session override and follows the Gateway's configured default. The label includes that level when the Gateway reports it.
 - `session_info_update` and `usage_update` derive from Gateway session snapshots, not live ACP-native runtime accounting. Usage is approximate, carries no cost data, and is only emitted when the Gateway marks total token data as fresh.
 - Tool follow-along data is best-effort: the bridge surfaces file paths that appear in known tool args/results, but does not emit ACP terminals or structured file diffs.
 - Exec approval relay is scoped to the active ACP prompt turn; approvals from other Gateway sessions are ignored.
