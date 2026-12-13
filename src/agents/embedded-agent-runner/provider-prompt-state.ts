@@ -13,6 +13,7 @@ import {
 import { isToolChoiceCacheNeutral } from "@openclaw/ai/internal/shared";
 import { stableStringify } from "@openclaw/normalization-core";
 import { sha256Hex } from "@openclaw/normalization-core/node-crypto";
+import { asOptionalRecord } from "@openclaw/normalization-core/record-coerce";
 import type { StreamFn } from "openclaw/plugin-sdk/agent-core";
 import type { Model } from "openclaw/plugin-sdk/llm";
 import { isOwnedTranscriptPayload } from "../../config/sessions/transcript-json.js";
@@ -357,6 +358,19 @@ export function markLastProviderPromptContextRejected(
   return attempted;
 }
 
+const OBSERVED_REASONING_EFFORTS = new Set([
+  "none",
+  "off",
+  "minimal",
+  "low",
+  "medium",
+  "high",
+  "xhigh",
+  "max",
+  "adaptive",
+  "persistent",
+]);
+
 /** Hashes the post-onPayload body for context-retry admission. */
 export function wrapStreamFnWithProviderPromptState(params: {
   streamFn: StreamFn;
@@ -364,6 +378,7 @@ export function wrapStreamFnWithProviderPromptState(params: {
   readBranch?: () => readonly SessionEntry[];
   state: ProviderPromptState;
   effectiveContextTokenBudget: number;
+  resolvedThinkingLevel?: string;
   recordEvent?: (type: string, data?: Record<string, unknown>) => void;
   transformPayload?: (
     payload: unknown,
@@ -381,6 +396,38 @@ export function wrapStreamFnWithProviderPromptState(params: {
     let attempts = 0;
     let promptObservation: ResponsesPromptObservation | undefined;
     const originalOnPayload = options?.onPayload;
+    const recordReasoning = (payload: unknown, model: Model, serialized: boolean) => {
+      if (
+        summary ||
+        !params.recordEvent ||
+        (model.api !== "openai-completions" && model.api !== "openai-responses")
+      ) {
+        return;
+      }
+      const body = asOptionalRecord(payload);
+      if (!body) {
+        return;
+      }
+      const effort =
+        model.api === "openai-responses"
+          ? asOptionalRecord(body.reasoning)?.effort
+          : body.reasoning_effort;
+      params.recordEvent("provider.request.reasoning", {
+        provider: model.provider,
+        model: model.id,
+        api: model.api,
+        observation: serialized ? "serialized" : "prepared",
+        ...(params.resolvedThinkingLevel !== undefined && {
+          resolvedThinkingLevel: params.resolvedThinkingLevel,
+        }),
+        reasoningEffort:
+          effort === undefined
+            ? null
+            : typeof effort === "string" && OBSERVED_REASONING_EFFORTS.has(effort)
+              ? effort
+              : "unrecognized",
+      });
+    };
     const observedOptions: NonNullable<Parameters<StreamFn>[2]> = {
       ...options,
       ...(params.persistent && !summary
@@ -417,6 +464,7 @@ export function wrapStreamFnWithProviderPromptState(params: {
           signal: options?.signal,
           effectiveContextTokenBudget: params.effectiveContextTokenBudget,
         });
+        recordReasoning(finalPayload, payloadModel, false);
         return finalPayload;
       },
       onResponse: async (response, responseModel) => {
@@ -472,6 +520,7 @@ export function wrapStreamFnWithProviderPromptState(params: {
         effectiveContextTokenBudget: params.effectiveContextTokenBudget,
         encode: true,
       });
+      recordReasoning(wirePayload, model, true);
       const wire = state.lastAttempt?.wire;
       if (wire) {
         wire.routeHash = sha256Hex(model.baseUrl).slice(0, 16);

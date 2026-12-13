@@ -85,6 +85,46 @@ describe("provider prompt state", () => {
     }
   });
 
+  it.each([
+    { api: "openai-responses", payload: { reasoning: { effort: "medium" } }, expected: "medium" },
+    { api: "openai-completions", payload: {}, expected: null },
+    {
+      api: "openai-completions",
+      payload: { reasoning_effort: "private-custom-value" },
+      expected: "unrecognized",
+    },
+  ] as const)("records the final $api effort without copying the payload", async (testCase) => {
+    const recordEvent = vi.fn();
+    const route: Model = { ...model, api: testCase.api };
+    const wrapped = wrapStreamFnWithProviderPromptState({
+      state,
+      resolvedThinkingLevel: "medium",
+      effectiveContextTokenBudget: 128_000,
+      recordEvent,
+      streamFn: async (_model, _context, options) => {
+        const encode = prepareModelRequestBody(options, () => testCase.payload);
+        await encode({ reasoning_effort: "high" });
+        return createResultStream("stop");
+      },
+    });
+
+    await wrapped(route, context);
+
+    expect(recordEvent.mock.calls).toEqual([
+      [
+        "provider.request.reasoning",
+        {
+          provider: route.provider,
+          model: route.id,
+          api: route.api,
+          observation: "serialized",
+          resolvedThinkingLevel: "medium",
+          reasoningEffort: testCase.expected,
+        },
+      ],
+    ]);
+  });
+
   it("records only bounded private observer evidence", async () => {
     const marker = "PRIVATE-PROVIDER-PROMPT-MARKER";
     const recordEvent = vi.fn();
