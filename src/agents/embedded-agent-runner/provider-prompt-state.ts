@@ -396,11 +396,11 @@ export function wrapStreamFnWithProviderPromptState(params: {
     let attempts = 0;
     let promptObservation: ResponsesPromptObservation | undefined;
     const originalOnPayload = options?.onPayload;
-    const recordReasoning = (payload: unknown, model: Model, serialized: boolean) => {
+    const recordReasoning = (payload: unknown, requestModel: Model, serialized: boolean) => {
       if (
         summary ||
         !params.recordEvent ||
-        (model.api !== "openai-completions" && model.api !== "openai-responses")
+        (requestModel.api !== "openai-completions" && requestModel.api !== "openai-responses")
       ) {
         return;
       }
@@ -409,13 +409,13 @@ export function wrapStreamFnWithProviderPromptState(params: {
         return;
       }
       const effort =
-        model.api === "openai-responses"
+        requestModel.api === "openai-responses"
           ? asOptionalRecord(body.reasoning)?.effort
           : body.reasoning_effort;
       params.recordEvent("provider.request.reasoning", {
-        provider: model.provider,
-        model: model.id,
-        api: model.api,
+        provider: requestModel.provider,
+        model: requestModel.id,
+        api: requestModel.api,
         observation: serialized ? "serialized" : "prepared",
         ...(params.resolvedThinkingLevel !== undefined && {
           resolvedThinkingLevel: params.resolvedThinkingLevel,
